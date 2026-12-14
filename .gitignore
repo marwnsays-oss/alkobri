@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Wrangler / Cloudflare local state
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Local secrets (keeper/gen-secrets.mjs output, controller state)
+*-keeper-secrets/
+KEEPER_CMD_SECRET.txt
+KEEPER_IDENTITY_JWK.json
+.alkobri-controller.json
+
+# Build output and packaged artifacts
+dist/
+*.zip
+*.exe
+
+# Logs and editor/OS noise
+*.log
+.DS_Store
+Thumbs.db
