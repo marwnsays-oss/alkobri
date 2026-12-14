@@ -156,6 +156,7 @@ behaviour cannot be audited from this repository.
 .
 ├── controller/   headless operator client (Node)
 ├── docs/         architecture, protocol, security, deployment, host app
+├── host/         Windows host app (C#, .NET Framework 4.8)
 ├── keeper/       Cloudflare Worker that holds the operator session
 ├── proto/        protocol reference implementation and local test relay
 ├── viewer/       local browser UI
@@ -172,8 +173,8 @@ behaviour cannot be audited from this repository.
 - `keeper/index.js` is a prebuilt bundle of the keeper worker together with the shared
   `proto/` modules, which is what Wrangler deploys. The readable sources of those modules
   live in `proto/`.
-- The Windows host application is not built from this repository. See
-  [`docs/HOST-APP.md`](docs/HOST-APP.md).
+- The Windows host application source is in [`host/`](host/) and builds with
+  `dotnet build -c Release`. See [`docs/HOST-APP.md`](docs/HOST-APP.md).
 - No third-party security audit.
 
 ## Responsible use

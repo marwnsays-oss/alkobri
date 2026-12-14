@@ -1,0 +1,193 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AlKobri.Host;
+
+public sealed class WsTransportChannel : ITransportChannel, IDisposable
+{
+	private ClientWebSocket _ws;
+
+	private CancellationTokenSource _loopCts;
+
+	private readonly SemaphoreSlim _sendLock = new SemaphoreSlim(1, 1);
+
+	public string RelayToken { get; set; }
+
+	public bool IsOpen
+	{
+		get
+		{
+			ClientWebSocket ws = _ws;
+			if (ws != null)
+			{
+				return ws.State == WebSocketState.Open;
+			}
+			return false;
+		}
+	}
+
+	public event Action<string> JsonMessageReceived;
+
+	public event Action<byte[]> BinaryFrameReceived;
+
+	public event Action Disconnected;
+
+	public void Abort()
+	{
+		ClientWebSocket ws = _ws;
+		if (ws != null)
+		{
+			try
+			{
+				ws.Abort();
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	public async Task ConnectAsync(Uri uri, CancellationToken ct)
+	{
+		await CloseCleanAsync().ConfigureAwait(continueOnCapturedContext: false);
+		ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+		_ws = new ClientWebSocket();
+		_ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20.0);
+		if (!string.IsNullOrEmpty(RelayToken))
+		{
+			_ws.Options.AddSubProtocol("alkobri.v1");
+			_ws.Options.AddSubProtocol("tok." + RelayToken);
+		}
+		await _ws.ConnectAsync(uri, ct).ConfigureAwait(continueOnCapturedContext: false);
+		_loopCts = new CancellationTokenSource();
+		ClientWebSocket loopSock = _ws;
+		CancellationToken loopToken = _loopCts.Token;
+		Task.Run(() => ReadLoopAsync(loopSock, loopToken));
+	}
+
+	public async Task SendJsonAsync(string jsonText)
+	{
+		byte[] data = Encoding.UTF8.GetBytes(jsonText);
+		await SendRawAsync(data, WebSocketMessageType.Text).ConfigureAwait(continueOnCapturedContext: false);
+	}
+
+	public async Task SendBinaryAsync(byte[] payload)
+	{
+		await SendRawAsync(payload, WebSocketMessageType.Binary).ConfigureAwait(continueOnCapturedContext: false);
+	}
+
+	private async Task SendRawAsync(byte[] data, WebSocketMessageType msgType)
+	{
+		ClientWebSocket sock = _ws;
+		if (sock == null || sock.State != WebSocketState.Open)
+		{
+			return;
+		}
+		await _sendLock.WaitAsync().ConfigureAwait(continueOnCapturedContext: false);
+		try
+		{
+			if (sock.State == WebSocketState.Open)
+			{
+				ArraySegment<byte> seg = new ArraySegment<byte>(data);
+				await sock.SendAsync(seg, msgType, endOfMessage: true, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+			}
+		}
+		finally
+		{
+			_sendLock.Release();
+		}
+	}
+
+	private async Task ReadLoopAsync(ClientWebSocket sock, CancellationToken ct)
+	{
+		byte[] buf = new byte[65536];
+		try
+		{
+			while (!ct.IsCancellationRequested && sock.State == WebSocketState.Open)
+			{
+				using MemoryStream ms = new MemoryStream();
+				WebSocketReceiveResult res;
+				do
+				{
+					res = await sock.ReceiveAsync(new ArraySegment<byte>(buf), ct).ConfigureAwait(continueOnCapturedContext: false);
+					if (res.MessageType == WebSocketMessageType.Close)
+					{
+						if (object.ReferenceEquals(sock, _ws))
+						{
+							RaiseDisconnected();
+						}
+						return;
+					}
+					if (res.Count > 0)
+					{
+						ms.Write(buf, 0, res.Count);
+						if (ms.Length > 589824)
+						{
+							throw new InvalidDataException("Frame exceeds max allowed bytes");
+						}
+					}
+				}
+				while (!res.EndOfMessage);
+				byte[] full = ms.ToArray();
+				if (res.MessageType == WebSocketMessageType.Text)
+				{
+					this.JsonMessageReceived?.Invoke(Encoding.UTF8.GetString(full));
+				}
+				else if (res.MessageType == WebSocketMessageType.Binary)
+				{
+					this.BinaryFrameReceived?.Invoke(full);
+				}
+			}
+		}
+		catch
+		{
+		}
+		if (object.ReferenceEquals(sock, _ws))
+		{
+			RaiseDisconnected();
+		}
+	}
+
+	private void RaiseDisconnected()
+	{
+		this.Disconnected?.Invoke();
+	}
+
+	public async Task CloseCleanAsync()
+	{
+		ClientWebSocket sock = _ws;
+		_ws = null;
+		if (_loopCts != null)
+		{
+			_loopCts.Cancel();
+			_loopCts.Dispose();
+			_loopCts = null;
+		}
+		if (sock == null)
+		{
+			return;
+		}
+		try
+		{
+			if (sock.State == WebSocketState.Open)
+			{
+				await sock.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+			}
+		}
+		catch
+		{
+		}
+		sock.Dispose();
+	}
+
+	public void Dispose()
+	{
+		CloseCleanAsync().GetAwaiter().GetResult();
+		_sendLock.Dispose();
+	}
+}

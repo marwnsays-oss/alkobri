@@ -1,7 +1,7 @@
 # The Windows host app
 
 The host side is a single Windows executable, `alkobri.exe`, for Windows 10 and 11 on x64.
-It is the only part of the system that is not in this repository.
+Its source is in [`host/`](../host/); only the compiled binary is absent from this repository.
 
 ## What it does
 
@@ -54,8 +54,8 @@ the machine will need a fresh pairing afterwards.
 
 The repository publishes the relay, keeper, controller, viewer and the protocol reference
 implementation. The host binary is a compiled artifact; shipping a compiled executable in a
-source repository makes review harder, not easier, and the source it was built from is not part
-of this project. Build your own host from `proto/host-session-fsm.mjs` and
+source repository makes review harder, not easier. The source the shipped build was made from is
+in [`host/`](../host/). Build your own host from `proto/host-session-fsm.mjs` and
 `proto/wire-frames.mjs` if you need one you can audit, and verify the provenance of any binary
 you run.
 
