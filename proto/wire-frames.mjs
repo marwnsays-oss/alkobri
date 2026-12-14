@@ -511,4 +511,4 @@ export function mapCapturePixelToWin32Absolute({
     globalX,
     globalY,
   };
-      }
+}
